@@ -144,6 +144,44 @@ function checkDependabot(repo, { hasPackageJson, hasWorkflows, needsN3aryRegistr
   return problems;
 }
 
+// A repo with an active merge-queue ruleset needs its required checks to
+// trigger on merge_group. If they do not, the queue builds an entry that
+// waits for a status check nobody reports, and it eventually times out -
+// which looks like "the queue is broken" rather than "this workflow is
+// missing a trigger".
+function hasActiveMergeQueue(repo) {
+  const out = gh(`repos/${repo}/rulesets`);
+  if (!out) return false;
+  try {
+    const rulesets = JSON.parse(out);
+    if (!Array.isArray(rulesets)) return false;
+    return rulesets.some(
+      (rs) =>
+        rs.enforcement === "active" &&
+        Array.isArray(rs.rules) &&
+        rs.rules.some((rule) => rule.type === "merge_queue"),
+    );
+  } catch {
+    return false;
+  }
+}
+
+function checkMergeQueueWiring(repo) {
+  const problems = [];
+  if (!hasActiveMergeQueue(repo)) return problems;
+
+  const raw = getFile(repo, ".github/workflows/pr-check.yml");
+  if (raw === null) {
+    problems.push("repo has an active merge queue but no .github/workflows/pr-check.yml");
+    return problems;
+  }
+  const text = stripComments(raw);
+  if (!/^\s*merge_group:/m.test(text)) {
+    problems.push("repo has an active merge queue but pr-check.yml does not trigger on merge_group");
+  }
+  return problems;
+}
+
 function checkPnpmPolicy(repo, { hasPackageJson, needsN3aryRegistry }) {
   const problems = [];
   if (!hasPackageJson) return problems;
@@ -189,6 +227,7 @@ for (const repo of repos) {
   const problems = [
     ...checkDependabot(repo, { hasPackageJson, hasWorkflows, needsN3aryRegistry }),
     ...checkPnpmPolicy(repo, { hasPackageJson, needsN3aryRegistry }),
+    ...checkMergeQueueWiring(repo),
   ];
 
   if (problems.length === 0) {
