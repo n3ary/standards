@@ -1,0 +1,61 @@
+name: '[check] cross-repo policy drift (on schedule + push + manual)'
+
+# .github/dependabot.yml and the pnpm policy keys in
+# pnpm-workspace.yaml are per-repo, so the sync workflow cannot vendor
+# them. This job checks their invariants instead and opens an issue
+# when a repo drifts.
+
+on:
+  schedule:
+    - cron: '23 6 * * 1'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/check-policy.mjs'
+      - 'scripts/policy-repos.json'
+      - '.github/workflows/check-policy-drift.yml'
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout standards
+        uses: actions/checkout@v7
+
+      - name: Run the drift check
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.STANDARDS_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          set +e
+          node scripts/check-policy.mjs > drift.txt 2>&1
+          status=$?
+          cat drift.txt
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+
+      - name: Open or update the drift issue
+        if: steps.check.outputs.status != '0'
+        env:
+          GH_TOKEN: ${{ secrets.STANDARDS_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          body=$(printf '%s\n' \
+            "The cross-repo policy drift check failed." \
+            "" \
+            '```' \
+            "$(cat drift.txt)" \
+            '```' \
+            "" \
+            "Either fix the drift in the repo listed above, or change the invariant in" \
+            "scripts/check-policy.mjs if the standard itself is wrong.")
+          existing=$(gh issue list --repo n3ary/standards --state open \
+            --search "policy drift in:title" --json number --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo n3ary/standards --body "$body"
+          else
+            gh issue create --repo n3ary/standards --title "Policy drift detected" --body "$body"
+          fi

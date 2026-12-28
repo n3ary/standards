@@ -1,0 +1,12 @@
+{
+  "repos": [
+    "n3ary/gtfs-adapters",
+    "n3ary/app",
+    "n3ary/gtfs-publisher",
+    "n3ary/branding",
+    "n3ary/website",
+    "n3ary/release-bot",
+    "n3ary/actions",
+    "n3ary/standards"
+  ]
+}
