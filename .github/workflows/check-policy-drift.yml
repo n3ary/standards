@@ -1,4 +1,4 @@
-name: '[check] cross-repo policy drift (on schedule + push + manual)'
+name: '[check] cross-repo policy drift (on PR + schedule + push + manual)'
 
 # .github/dependabot.yml and the pnpm policy keys in
 # pnpm-workspace.yaml are per-repo, so the sync workflow cannot vendor
@@ -9,11 +9,16 @@ on:
   schedule:
     - cron: '23 6 * * 1'
   workflow_dispatch:
+  pull_request:
+    paths:
+      - 'scripts/**'
+      - 'test/**'
+      - '.github/workflows/check-policy-drift.yml'
   push:
     branches: [main]
     paths:
-      - 'scripts/check-policy.mjs'
-      - 'scripts/policy-repos.json'
+      - 'scripts/**'
+      - 'test/**'
       - '.github/workflows/check-policy-drift.yml'
 
 permissions:
@@ -26,6 +31,11 @@ jobs:
     steps:
       - name: Checkout standards
         uses: actions/checkout@v7
+
+      - name: Unit test the checks
+        # The checker is a gate: a false negative means drift ships
+        # unnoticed. Cheap, no network, so it runs before the live check.
+        run: node --test test/
 
       - name: Run the drift check
         id: check
