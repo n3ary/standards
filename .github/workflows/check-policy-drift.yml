@@ -1,4 +1,4 @@
-name: '[check] cross-repo policy drift (on schedule + push + manual)'
+name: '[check] cross-repo policy drift (on PR + schedule + push + manual)'
 
 # .github/dependabot.yml and the pnpm policy keys in
 # pnpm-workspace.yaml are per-repo, so the sync workflow cannot vendor
@@ -9,11 +9,16 @@ on:
   schedule:
     - cron: '23 6 * * 1'
   workflow_dispatch:
+  pull_request:
+    paths:
+      - 'scripts/**'
+      - 'test/**'
+      - '.github/workflows/check-policy-drift.yml'
   push:
     branches: [main]
     paths:
-      - 'scripts/check-policy.mjs'
-      - 'scripts/policy-repos.json'
+      - 'scripts/**'
+      - 'test/**'
       - '.github/workflows/check-policy-drift.yml'
 
 permissions:
@@ -27,6 +32,13 @@ jobs:
       - name: Checkout standards
         uses: actions/checkout@v7
 
+      - name: Unit test the checks
+        # The checker is a gate: a false negative means drift ships
+        # unnoticed. Cheap, no network, so it runs before the live check.
+        # Explicit glob: `node --test <dir>` is not portable across the
+        # Node versions the runners ship.
+        run: node --test test/*.test.mjs
+
       - name: Run the drift check
         id: check
         env:
@@ -39,7 +51,9 @@ jobs:
           echo "status=$status" >> "$GITHUB_OUTPUT"
 
       - name: Open or update the drift issue
-        if: steps.check.outputs.status != '0'
+        # Never from a pull request run: a PR that changes the checker
+        # must not be able to open issues in this repo.
+        if: github.event_name != 'pull_request' && steps.check.outputs.status != '0'
         env:
           GH_TOKEN: ${{ secrets.STANDARDS_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
