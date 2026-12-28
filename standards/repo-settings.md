@@ -100,6 +100,21 @@ For repos without a `package.json` (e.g. the static `n3ary/website`, the `n3ary/
 - Enable auto-merge (`gh pr merge --auto --squash`) rather than merging by hand. With 0 required reviews and grouped updates, a whole sweep is then unattended.
 - A green PR that will not merge is almost always just behind `main`: strict branch protection requires an up-to-date branch. Rebase it, do not update it.
 
+## Cross-repo policy drift check
+
+`dependabot.yml` and the pnpm policy keys cannot be vendored: their contents differ per repo (which ecosystems exist, which registries are needed, which packages are overridden). So they are checked instead of copied.
+
+`scripts/check-policy.mjs` in `n3ary/standards` reads every repo in `scripts/policy-repos.json` through the GitHub API and asserts the invariants that must hold everywhere:
+
+- a `dependabot.yml` exists whenever the repo has a `package.json` or workflows, with an entry per ecosystem it actually has;
+- every update entry groups minor and patch updates;
+- repos that depend on `@n3ary/*` resolve that scope through the `github-npm` registry entry, and set `trustPolicy: off` (their tarballs are re-signed on publish, so pnpm's live re-verification disagrees with the lockfile for a while after every publish);
+- every `pnpm-workspace.yaml` has an `allowBuilds:` block.
+
+The `[check] cross-repo policy drift` workflow runs it weekly, on manual dispatch, and whenever the checker itself changes. Drift opens (or comments on) an issue in `n3ary/standards`; it does not open PRs in the drifting repo, because the fix is usually a judgement call about that repo's setup.
+
+Run it locally with `node scripts/check-policy.mjs` (needs `gh auth`), or against one repo with `node scripts/check-policy.mjs n3ary/app`.
+
 ## Secret scanning
 
 Free for public repos; off for private without GHAS.
